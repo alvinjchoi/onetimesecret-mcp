@@ -73,6 +73,20 @@ Or with Bun (runs TypeScript directly):
 }
 ```
 
+## Starter Prompt
+
+Paste this into your AI agent to set up and use `onetimesecret-mcp`:
+
+```text
+Add the onetimesecret-mcp stdio server using `npx -y onetimesecret-mcp` (default region `us`, or `ca`/`eu`/`uk`/`nz` via `OTS_REGION`).
+
+When I ask you to share a secret:
+- Never ask me to paste plaintext secrets or passphrases into chat, and never read secret files/env vars/clipboard/1Password into your context.
+- Use `generate_secret` for new passwords, or `conceal_from_file`, `conceal_from_clipboard`, `conceal_from_env`, or `conceal_from_1password` (`op://...`) for existing secrets.
+- For passphrases, only use `passphrase_env` with the name of a local env var.
+- Return `share_url` for the recipient, and keep `receipt_identifier` and `receipt_url` private for checking status (`receipt_status`) or destroying an unread link (`burn_secret`).
+```
+
 ## Tools
 
 | Tool | Endpoint | Purpose |
