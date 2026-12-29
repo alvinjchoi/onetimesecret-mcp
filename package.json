@@ -1,0 +1,51 @@
+{
+  "name": "onetimesecret-mcp",
+  "version": "0.1.0",
+  "description": "Local, no-account stdio MCP server wrapping OneTimeSecret Guest API v2 without putting secret plaintext in LLM transcripts.",
+  "license": "MIT",
+  "author": "Alvin Choi",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "onetimesecret",
+    "secrets",
+    "security",
+    "1password",
+    "stdio"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alvinjchoi/onetimesecret-mcp.git"
+  },
+  "homepage": "https://github.com/alvinjchoi/onetimesecret-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/alvinjchoi/onetimesecret-mcp/issues"
+  },
+  "type": "module",
+  "bin": {
+    "onetimesecret-mcp": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "node --test test/*.test.ts",
+    "start": "node dist/index.js",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.3"
+  }
+}

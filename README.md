@@ -1,26 +1,100 @@
 # onetimesecret-mcp
 
-A local, no-account stdio [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server wrapping [OneTimeSecret](https://onetimesecret.com/)’s Guest API v2.
+A local, no-account stdio [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server wrapping [OneTimeSecret](https://onetimesecret.com/) Guest API v2.
 
-> **Status:** Scaffolded — ready to implement.
+## Why local and no-account?
 
-## Why local & no-account?
+- **No signup, no API key:** Calls OneTimeSecret's public Guest API v2 (`us`, `ca`, `eu`, `uk`, `nz`).
+- **Own IP, no relay:** Runs locally over stdio, so secrets go directly from your machine to OneTimeSecret with per-user rate limits.
+- **Plaintext stays out of LLM transcripts:** Tools read secrets from local sources (or generate them server-side) and never echo `secret_value`, passphrases, or raw payloads back to the model.
 
-- **No signup, no API key:** Uses OneTimeSecret’s public Guest API v2 (`us`, `ca`, `eu`, `uk`, `nz` regions).
-- **Own IP & zero relay liability:** Runs locally over stdio (e.g., via `npx` or Bun), so secrets never pass through a third-party proxy server and rate limits stay per-user.
-- **Plaintext stays out of the LLM:** Designed around safe tools that avoid putting real credentials into chat transcripts or model API calls.
+## Requirements
 
-## Planned MCP Tools
+- Node.js 22+ (compiled output runs on Node 22+ or Bun).
+- Optional: 1Password CLI (`op`) on `PATH` for `conceal_from_1password`.
+- Clipboard reading uses `pbpaste` (macOS), `wl-paste`/`xclip`/`xsel` (Linux), or `powershell.exe Get-Clipboard -Raw` (Windows).
 
-- `generate_secret` — calls `POST /api/v2/guest/secret/generate` so the password is created server-side and only the one-time share URL + receipt URL are returned to the agent.
-- `conceal_from_file` — reads a secret from a local file path, posts it directly to `POST /api/v2/guest/secret/conceal`, and returns only the share/receipt URLs.
-- `conceal_from_clipboard` — reads from the local OS clipboard and conceals it without echoing plaintext to the model.
-- `conceal_from_env` — reads a named local environment variable and conceals it without echoing plaintext.
-- `conceal_from_1password` *(optional)* — resolves an `op://` reference locally via the 1Password CLI (`op read`) and conceals it directly.
-- `receipt_status` — checks receipt metadata (`Show Receipt`) to see if a link has been viewed or burned.
-- `burn_secret` — destroys an unread secret immediately (`Burn Secret`).
+## Quick Start
 
-> **Note:** Intentionally avoids a raw `conceal_secret({ secret })` tool by default so agents don't pass real passwords through LLM prompts.
+Set `OTS_REGION` to pick the default region (`us`, `ca`, `eu`, `uk`, `nz`). If unset, it defaults to `us`.
+
+### Using `npx` (Claude Desktop, Cursor, etc.)
+
+```json
+{
+  "mcpServers": {
+    "onetimesecret": {
+      "command": "npx",
+      "args": ["-y", "onetimesecret-mcp"],
+      "env": {
+        "OTS_REGION": "us"
+      }
+    }
+  }
+}
+```
+
+### From a local clone
+
+```bash
+git clone https://github.com/alvinjchoi/onetimesecret-mcp.git
+cd onetimesecret-mcp
+npm install
+npm run build
+```
+
+```json
+{
+  "mcpServers": {
+    "onetimesecret": {
+      "command": "node",
+      "args": ["/absolute/path/to/onetimesecret-mcp/dist/index.js"],
+      "env": {
+        "OTS_REGION": "us"
+      }
+    }
+  }
+}
+```
+
+Or with Bun (runs TypeScript directly):
+
+```json
+{
+  "mcpServers": {
+    "onetimesecret": {
+      "command": "bun",
+      "args": ["run", "/absolute/path/to/onetimesecret-mcp/src/index.ts"],
+      "env": {
+        "OTS_REGION": "us"
+      }
+    }
+  }
+}
+```
+
+## Tools
+
+| Tool | Endpoint | Purpose |
+| --- | --- | --- |
+| `generate_secret` | `POST /api/v2/guest/secret/generate` | Generates a random secret server-side and returns share/receipt/burn URLs and metadata. Supports `length` and `character_sets`. |
+| `conceal_from_file` | `POST /api/v2/guest/secret/conceal` | Reads a regular local file (up to 1 MiB, strips one trailing newline by default) and conceals its contents. |
+| `conceal_from_clipboard` | `POST /api/v2/guest/secret/conceal` | Reads the OS clipboard (`trim_trailing_newline` defaults to `false`) and conceals its contents. |
+| `conceal_from_env` | `POST /api/v2/guest/secret/conceal` | Reads a named local environment variable and conceals its value. |
+| `conceal_from_1password` | `POST /api/v2/guest/secret/conceal` | Runs `op read --no-newline <ref>` (no shell) strictly for `op://<vault>/<item>/<field>` references and conceals the result. |
+| `receipt_status` | `GET /api/v2/guest/receipt/{identifier}` | Returns receipt state, expiration, view count, and URLs. Strips `details.secret_value` if present. |
+| `burn_secret` | `POST /api/v2/guest/receipt/{identifier}/burn` | Sends `{ "continue": true }` (and optional passphrase from `passphrase_env`) to permanently destroy an unread secret. |
+
+Common optional options on creation tools (`generate_secret`, `conceal_from_*`):
+
+- `region`: `us` | `ca` | `eu` | `uk` | `nz`
+- `ttl`: expiration in seconds (positive integer; server enforces guest limits)
+- `passphrase_env`: name of a local environment variable holding a passphrase (raw passphrases are not accepted as tool inputs)
+- `recipient`: optional recipient email address
+- `share_domain`: custom share domain configured in OneTimeSecret
+- `display_type`: `text` | `markdown`
+
+> **No raw `conceal_secret` tool:** Intentionally omitted so agents do not pass plaintext secrets or passphrases through prompts.
 
 ## Supported Regions
 
@@ -30,6 +104,15 @@ A local, no-account stdio [Model Context Protocol (MCP)](https://modelcontextpro
 - `uk` — `https://uk.onetimesecret.com`
 - `nz` — `https://nz.onetimesecret.com`
 
+## Development
+
+```bash
+npm run typecheck   # tsc --noEmit (src and tests)
+npm test            # node --test test/*.test.ts (mocked fetch and CLI deps)
+npm run build       # compiles src/ to dist/
+npm pack --dry-run  # inspect files included in the published tarball
+```
+
 ## License
 
-TBD.
+[MIT](LICENSE)
