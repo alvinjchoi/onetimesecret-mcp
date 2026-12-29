@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { OneTimeSecretClient, OneTimeSecretError } from "../src/client.ts";
-import { resolveDefaultRegion } from "../src/validation.ts";
+import { normalizeShareOrigin, resolveDefaultRegion, shareDomainSchema } from "../src/validation.ts";
 
 function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {
@@ -74,6 +74,7 @@ describe("OneTimeSecretClient", () => {
     assert.equal(calls.length, 1);
     assert.equal(calls[0]?.url, "https://eu.onetimesecret.com/api/v2/guest/secret/conceal");
     assert.equal(calls[0]?.init?.method, "POST");
+    assert.equal(calls[0]?.init?.redirect, "error");
     assert.deepEqual(JSON.parse(String(calls[0]?.init?.body)), {
       secret: {
         kind: "conceal",
@@ -353,5 +354,38 @@ describe("OneTimeSecretClient", () => {
         return true;
       },
     );
+  });
+
+  it("enforces https-only share_domain and rejects non-https API-returned URLs", async () => {
+    assert.equal(
+      normalizeShareOrigin("http://insecure.example.com", "https://us.onetimesecret.com"),
+      "https://us.onetimesecret.com",
+    );
+    assert.equal(
+      normalizeShareOrigin("https://custom.example.com", "https://us.onetimesecret.com"),
+      "https://custom.example.com",
+    );
+    assert.equal(shareDomainSchema.safeParse("http://insecure.example.com").success, false);
+    assert.equal(shareDomainSchema.safeParse("custom.example.com").success, true);
+
+    const client = new OneTimeSecretClient({
+      fetchImpl: async () =>
+        jsonResponse({
+          record: {
+            identifier: "rcpt_unsafe",
+            shortid: "ru",
+            state: "new",
+            share_url: "javascript:alert(1)",
+            receipt_url: "http://evil.example.com/receipt/rcpt_unsafe",
+            burn_url: "http://evil.example.com/burn",
+          },
+          details: {},
+        }),
+    });
+
+    const result = await client.showReceipt("rcpt_unsafe", "us");
+    assert.equal(result.share_url, null);
+    assert.equal(result.receipt_url, "https://us.onetimesecret.com/receipt/rcpt_unsafe");
+    assert.equal(result.burn_url, "https://us.onetimesecret.com/receipt/rcpt_unsafe/burn");
   });
 });

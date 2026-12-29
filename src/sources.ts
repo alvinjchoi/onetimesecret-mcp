@@ -1,5 +1,6 @@
 import { execFile as nodeExecFile } from "node:child_process";
-import { readFile, stat } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { open } from "node:fs/promises";
 import { promisify } from "node:util";
 import { envVarNameSchema, opReferenceSchema } from "./validation.ts";
 
@@ -30,15 +31,17 @@ function getErrCode(err: unknown): string | undefined {
   return undefined;
 }
 
-function getSafeStderr(err: unknown): string | undefined {
-  if (err && typeof err === "object" && "stderr" in err) {
-    const stderr = (err as { stderr?: unknown }).stderr;
-    if (typeof stderr === "string") {
-      const trimmed = stderr.trim();
-      return trimmed.length > 0 ? trimmed.slice(0, 300) : undefined;
+function getExitDetail(err: unknown): string {
+  if (err && typeof err === "object" && "code" in err) {
+    const code = (err as { code?: unknown }).code;
+    if (typeof code === "number" && Number.isInteger(code)) {
+      return `exit code ${code}`;
+    }
+    if (typeof code === "string" && code.length > 0) {
+      return code;
     }
   }
-  return undefined;
+  return "unexpected error";
 }
 
 function maybeTrimTrailingNewline(value: string, trim: boolean): string {
@@ -55,31 +58,58 @@ export async function readSecretFromFile(
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_SECRET_BYTES;
   const trim = options.trimTrailingNewline ?? true;
 
-  let info;
+  const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NONBLOCK ?? 0);
+  let handle;
   try {
-    info = await stat(filePath);
+    handle = await open(filePath, openFlags);
   } catch (err) {
     const code = getErrCode(err);
     throw new Error(
       code === "ENOENT"
         ? `File not found: ${filePath}`
-        : `Unable to stat file "${filePath}": ${code ?? "error"}`,
+        : `Unable to open file "${filePath}": ${code ?? "error"}`,
     );
-  }
-
-  if (!info.isFile()) {
-    throw new Error(`Path is not a regular file: ${filePath}`);
-  }
-  if (info.size > maxBytes) {
-    throw new Error(`File exceeds maximum allowed size of ${maxBytes} bytes.`);
   }
 
   let raw: string;
   try {
-    raw = await readFile(filePath, "utf8");
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      throw new Error(`Path is not a regular file: ${filePath}`);
+    }
+    if (info.size > maxBytes) {
+      throw new Error(`File exceeds maximum allowed size of ${maxBytes} bytes.`);
+    }
+
+    const chunks: Buffer[] = [];
+    let total = 0;
+    const chunkSize = Math.min(64 * 1024, maxBytes + 1);
+    const buffer = Buffer.allocUnsafe(chunkSize);
+    while (true) {
+      const toRead = Math.min(chunkSize, maxBytes - total + 1);
+      const { bytesRead } = await handle.read(buffer, 0, toRead, null);
+      if (bytesRead === 0) {
+        break;
+      }
+      total += bytesRead;
+      if (total > maxBytes) {
+        throw new Error(`File exceeds maximum allowed size of ${maxBytes} bytes.`);
+      }
+      chunks.push(Buffer.from(buffer.subarray(0, bytesRead)));
+    }
+    raw = Buffer.concat(chunks, total).toString("utf8");
   } catch (err) {
+    if (
+      err instanceof Error &&
+      (err.message.startsWith("Path is not a regular file:") ||
+        err.message.startsWith("File exceeds maximum allowed size"))
+    ) {
+      throw err;
+    }
     const code = getErrCode(err);
     throw new Error(`Unable to read file "${filePath}": ${code ?? "error"}`);
+  } finally {
+    await handle.close();
   }
 
   const value = maybeTrimTrailingNewline(raw, trim);
@@ -163,12 +193,7 @@ export async function readSecretFromClipboard(
       if (err instanceof Error && err.message === "Clipboard is empty.") {
         throw err;
       }
-      const stderr = getSafeStderr(err);
-      throw new Error(
-        stderr
-          ? `Failed to read clipboard using ${cmd}: ${stderr}`
-          : `Failed to read clipboard using ${cmd}.`,
-      );
+      throw new Error(`Failed to read clipboard using ${cmd} (${getExitDetail(err)}).`);
     }
   }
 
@@ -210,11 +235,8 @@ export async function readSecretFrom1Password(
     if (err instanceof Error && err.message === "1Password reference resolved to an empty value.") {
       throw err;
     }
-    const stderr = getSafeStderr(err);
     throw new Error(
-      stderr
-        ? `1Password CLI failed to read reference: ${stderr}`
-        : "1Password CLI failed to read reference.",
+      `1Password CLI failed to read reference (${getExitDetail(err)}). Ensure you are signed in to \`op\` and the reference exists.`,
     );
   }
 }

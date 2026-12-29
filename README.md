@@ -110,6 +110,13 @@ Common optional options on creation tools (`generate_secret`, `conceal_from_*`):
 
 > **No raw `conceal_secret` tool:** Intentionally omitted so agents do not pass plaintext secrets or passphrases through prompts.
 
+## Security
+
+- **Require tool-call approval in your MCP client** for `conceal_from_file`, `conceal_from_clipboard`, `conceal_from_env`, `conceal_from_1password`, and `burn_secret`. Any agent able to invoke `conceal_from_*` without confirmation could be tricked via prompt injection into uploading local secrets and returning a share URL.
+- **No redirects, HTTPS only:** Requests use `redirect: "error"` so secret payloads cannot follow `307`/`308` redirects, and `share_domain` / returned URLs must use `https:`.
+- **No secret/output echoing:** `secret_value` is stripped from all responses; `stdout` and `stderr` from `op` and clipboard utilities are never returned in error messages.
+- **Safe file reads:** `conceal_from_file` opens the target descriptor with `O_RDONLY | O_NONBLOCK`, verifies `fstat().isFile()`, and enforces a bounded 1 MiB read.
+
 ## Supported Regions
 
 - `us` — `https://us.onetimesecret.com` *(default)*

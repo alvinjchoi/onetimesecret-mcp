@@ -116,6 +116,19 @@ function asNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 
+function asHttpsUrl(value: unknown): string | null {
+  const raw = asNonEmptyString(value);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 function toNumberOrNull(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
@@ -189,19 +202,19 @@ function mapCreatedResponse(region: Region, baseUrl: string, payload: unknown): 
   const shareOrigin = normalizeShareOrigin(shareDomain, baseUrl);
 
   const shareUrl =
-    asNonEmptyString(receipt.share_url) ??
+    asHttpsUrl(receipt.share_url) ??
     (asNonEmptyString(receipt.share_path)
       ? joinOriginPath(shareOrigin, receipt.share_path as string)
       : `${shareOrigin}/secret/${encodeURIComponent(secretId)}`);
 
   const receiptUrl =
-    asNonEmptyString(receipt.receipt_url) ??
+    asHttpsUrl(receipt.receipt_url) ??
     (asNonEmptyString(receipt.receipt_path)
       ? joinOriginPath(baseUrl, receipt.receipt_path as string)
       : `${baseUrl}/receipt/${encodeURIComponent(receiptId)}`);
 
   const burnUrl =
-    asNonEmptyString(receipt.burn_url) ??
+    asHttpsUrl(receipt.burn_url) ??
     (asNonEmptyString(receipt.burn_path)
       ? joinOriginPath(baseUrl, receipt.burn_path as string)
       : `${baseUrl}/receipt/${encodeURIComponent(receiptId)}/burn`);
@@ -251,7 +264,7 @@ function mapReceiptResponse(region: Region, baseUrl: string, payload: unknown): 
   // Preserve explicit null share_url when a secret has been revealed, burned, or expired.
   let shareUrl: string | null;
   if ("share_url" in record) {
-    shareUrl = asNonEmptyString(record.share_url);
+    shareUrl = asHttpsUrl(record.share_url);
   } else if (asNonEmptyString(record.share_path)) {
     shareUrl = joinOriginPath(shareOrigin, record.share_path as string);
   } else {
@@ -259,13 +272,13 @@ function mapReceiptResponse(region: Region, baseUrl: string, payload: unknown): 
   }
 
   const receiptUrl =
-    asNonEmptyString(record.receipt_url) ??
+    asHttpsUrl(record.receipt_url) ??
     (asNonEmptyString(record.receipt_path)
       ? joinOriginPath(baseUrl, record.receipt_path as string)
       : `${baseUrl}/receipt/${encodeURIComponent(receiptId)}`);
 
   const burnUrl =
-    asNonEmptyString(record.burn_url) ??
+    asHttpsUrl(record.burn_url) ??
     (asNonEmptyString(record.burn_path)
       ? joinOriginPath(baseUrl, record.burn_path as string)
       : `${baseUrl}/receipt/${encodeURIComponent(receiptId)}/burn`);
@@ -332,6 +345,7 @@ export class OneTimeSecretClient {
     const init: RequestInit = {
       method,
       headers,
+      redirect: "error",
       signal: AbortSignal.timeout(this.timeoutMs),
     };
     if (body !== undefined) {

@@ -121,6 +121,24 @@ describe("readSecretFromClipboard", () => {
       () => readSecretFromClipboard({}, { execFile: empty, platform: "darwin" }),
       /Clipboard is empty/,
     );
+
+    const failed: ExecFileFn = async () => {
+      const err = new Error("exit 1") as Error & { code: number; stdout: string; stderr: string };
+      err.code = 1;
+      err.stdout = "CLIP-STDOUT-LEAK";
+      err.stderr = "CLIP-STDERR-LEAK";
+      throw err;
+    };
+    await assert.rejects(
+      () => readSecretFromClipboard({}, { execFile: failed, platform: "darwin" }),
+      (err: unknown) => {
+        assert.ok(err instanceof Error);
+        assert.equal(err.message.includes("CLIP-STDOUT-LEAK"), false);
+        assert.equal(err.message.includes("CLIP-STDERR-LEAK"), false);
+        assert.ok(err.message.includes("exit code 1"));
+        return true;
+      },
+    );
   });
 });
 
@@ -147,16 +165,17 @@ describe("readSecretFrom1Password", () => {
     await assert.rejects(() => readSecretFrom1Password("op://vault/only-two-parts", { execFile }), /op:\/\//);
   });
 
-  it("handles missing op CLI and errors without exposing stdout", async () => {
+  it("handles missing op CLI and errors without exposing stdout or stderr", async () => {
     const missing: ExecFileFn = async () => {
       throw enoent("op");
     };
     await assert.rejects(() => readSecretFrom1Password("op://Vault/Item/field", { execFile: missing }), /not found on PATH/);
 
     const failed: ExecFileFn = async () => {
-      const err = new Error("exit 1") as Error & { stdout: string; stderr: string };
+      const err = new Error("exit 1") as Error & { code: number; stdout: string; stderr: string };
+      err.code = 1;
       err.stdout = "DO-NOT-LEAK-STDOUT";
-      err.stderr = "not signed in";
+      err.stderr = "DO-NOT-LEAK-STDERR";
       throw err;
     };
     await assert.rejects(
@@ -164,7 +183,8 @@ describe("readSecretFrom1Password", () => {
       (err: unknown) => {
         assert.ok(err instanceof Error);
         assert.equal(err.message.includes("DO-NOT-LEAK-STDOUT"), false);
-        assert.ok(err.message.includes("not signed in"));
+        assert.equal(err.message.includes("DO-NOT-LEAK-STDERR"), false);
+        assert.ok(err.message.includes("exit code 1"));
         return true;
       },
     );

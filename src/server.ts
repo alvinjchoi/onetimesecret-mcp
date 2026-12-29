@@ -68,7 +68,7 @@ export function createServer(options: ServerOptions = {}): McpServer {
 
   const server = new McpServer({
     name: "onetimesecret-mcp",
-    version: "0.1.0",
+    version: "0.1.1",
   });
 
   server.registerTool(

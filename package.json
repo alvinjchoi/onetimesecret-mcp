@@ -1,6 +1,6 @@
 {
   "name": "onetimesecret-mcp",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local, no-account stdio MCP server wrapping OneTimeSecret Guest API v2 without putting secret plaintext in LLM transcripts.",
   "license": "MIT",
   "author": "Alvin Choi",
@@ -23,7 +23,7 @@
   },
   "type": "module",
   "bin": {
-    "onetimesecret-mcp": "./dist/index.js"
+    "onetimesecret-mcp": "dist/index.js"
   },
   "files": [
     "dist",

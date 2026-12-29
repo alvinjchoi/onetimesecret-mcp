@@ -51,10 +51,15 @@ export const shareDomainSchema = z
   .trim()
   .min(1)
   .refine(
-    (value) => !/[\s/?#\\]/.test(value.replace(/^https?:\/\//i, "").replace(/\/+$/, "")),
-    "share_domain must be a valid hostname.",
+    (value) => {
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(value) && !/^https:\/\//i.test(value)) {
+        return false;
+      }
+      return !/[\s/?#\\]/.test(value.replace(/^https:\/\//i, "").replace(/\/+$/, ""));
+    },
+    "share_domain must be a valid HTTPS hostname.",
   )
-  .describe("Optional custom share domain configured in OneTimeSecret.");
+  .describe("Optional custom HTTPS share domain configured in OneTimeSecret.");
 
 export const characterSetsSchema = z
   .object({
@@ -105,10 +110,10 @@ export function normalizeShareOrigin(shareDomain: string | null | undefined, fal
   if (!trimmed) {
     return fallbackBaseUrl;
   }
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
   try {
     const parsed = new URL(candidate);
-    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    if (parsed.protocol !== "https:") {
       return fallbackBaseUrl;
     }
     return parsed.origin;
